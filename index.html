@@ -65,6 +65,7 @@
 
   .sec-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
   .sec-title { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  .sec-actions { display: flex; gap: 8px; align-items: center; }
   .clear-btn { font-size: 11px; color: var(--muted); background: none; border: none; cursor: pointer; padding: 2px 6px; border-radius: 4px; font-family: var(--font); }
   .clear-btn:hover { color: #c0392b; }
 
@@ -81,7 +82,6 @@
   .empty-state { padding: 36px 20px; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .empty-ico { font-size: 26px; margin-bottom: 8px; }
 
-  /* URL builder */
   .url-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; margin-top: 14px; }
   .url-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 11px; color: var(--muted); word-break: break-all; }
   .url-copy { margin-left: auto; flex-shrink: 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); font-size: 11px; cursor: pointer; font-family: var(--font); white-space: nowrap; }
@@ -135,8 +135,10 @@
   </div>
 
   <div class="sec-header">
-    <span class="sec-title">Recent check-ins</span>
-    <button class="clear-btn" onclick="clearHistory()">Clear session view</button>
+    <span class="sec-title">History</span>
+    <div class="sec-actions">
+      <button class="clear-btn" onclick="clearHistory()">Clear all</button>
+    </div>
   </div>
   <div class="history-card" id="historyList"></div>
 
@@ -162,7 +164,9 @@
 
 <script>
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyCooIK8qhCIPek5sVt8oSK3N4q_enPkDxrgo-S1pjH7tnNWWafVjDH_gKuiFkHiq4rxg/exec';
-const LOC_KEY = 'pinged_locs';
+const LOC_KEY  = 'pinged_locs';
+const LOG_KEY  = 'pinged_logs';
+const MAX_LOCAL = 200; // max entries kept in localStorage
 
 const ICONS = {
   cafe:'☕', coffee:'☕', work:'💻', office:'💻', gym:'🏋️',
@@ -179,10 +183,12 @@ function iconFor(n) {
 
 function loadLocs() { try { return JSON.parse(localStorage.getItem(LOC_KEY)) || []; } catch { return []; } }
 function saveLocs(l) { localStorage.setItem(LOC_KEY, JSON.stringify(l)); }
+function loadLogs() { try { return JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch { return []; } }
+function saveLogs(l) { localStorage.setItem(LOG_KEY, JSON.stringify(l.slice(0, MAX_LOCAL))); }
 
-let logs = [];
+let logs      = loadLogs();   // persists locally across sessions
 let locations = loadLocs();
-let selected = null;
+let selected  = null;
 let currentSN = null;
 
 // ── Google Sheets ─────────────────────────────────────────────────────────────
@@ -272,27 +278,33 @@ async function doCheckin() {
   if (!selected) return;
   const btn = document.getElementById('logBtn');
   btn.disabled = true; btn.textContent = 'Logging…';
+
   const entry = { loc: selected, sn: currentSN, ts: Date.now() };
-  const ok = await sendToSheets(entry);
+
+  // save locally first (works offline too)
   logs.unshift(entry);
-  showToast(ok ? `✓ Logged to Sheets — ${selected}` : `⚠️ Check connection`);
+  saveLogs(logs);
+
+  // then send to Sheets
+  const ok = await sendToSheets(entry);
+  showToast(ok ? `✓ Checked in at ${selected}` : `✓ Saved locally — check connection`);
   render();
 }
 
 function clearHistory() {
   if (!logs.length) return;
-  if (!confirm('Clear session view? (Sheets data is unaffected)')) return;
-  logs = []; render();
+  if (!confirm('Clear your local history? This only affects this device — Sheets data is kept.')) return;
+  logs = []; saveLogs(logs); render();
 }
 
-// ── Stats ─────────────────────────────────────────────────────────────────────
+// ── Stats (from local log) ────────────────────────────────────────────────────
 function dayStr(ts) { return new Date(ts).toDateString(); }
 
 function computeStats() {
   const total = logs.length;
   const today = logs.filter(l => dayStr(l.ts) === dayStr(Date.now())).length;
-  const days = [...new Set(logs.map(l => dayStr(l.ts)))];
-  let streak = 0;
+  const days  = [...new Set(logs.map(l => dayStr(l.ts)))];
+  let streak  = 0;
   const d = new Date(); d.setHours(0,0,0,0);
   while (days.includes(d.toDateString())) { streak++; d.setDate(d.getDate()-1); }
   return { total, today, streak };
@@ -355,10 +367,10 @@ function fmtTime(ts) {
 function renderHistory() {
   const el = document.getElementById('historyList');
   if (!logs.length) {
-    el.innerHTML = `<div class="empty-state"><div class="empty-ico">📍</div>No check-ins this session.<br>All logs are saved to Google Sheets.</div>`;
+    el.innerHTML = `<div class="empty-state"><div class="empty-ico">📍</div>No check-ins yet.<br>Tap a location and check in.</div>`;
     return;
   }
-  el.innerHTML = logs.slice(0,40).map(l => `
+  el.innerHTML = logs.slice(0,50).map(l => `
     <div class="history-item">
       <span class="hi-ico">${iconFor(l.loc)}</span>
       <div class="hi-info">
@@ -407,7 +419,7 @@ function showToast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.classList.add('show');
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('show'), 2200);
+  toastT = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
 render();
