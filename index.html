@@ -414,7 +414,7 @@
   <!-- History -->
   <div class="sec-header">
     <span class="sec-title">Recent check-ins</span>
-    <button class="clear-btn" onclick="clearHistory()">Clear all</button>
+    <button class="clear-btn" onclick="clearHistory()">Clear session view</button>
   </div>
   <div class="history-card" id="historyList"></div>
 
@@ -436,8 +436,10 @@
 <div class="toast" id="toast"></div>
 
 <script>
-// ── Storage ──────────────────────────────────────────────────────────────────
-const LOG_KEY = 'pinged_logs';
+// ── Config ───────────────────────────────────────────────────────────────────
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyCooIK8qhCIPek5sVt8oSK3N4q_enPkDxrgo-S1pjH7tnNWWafVjDH_gKuiFkHiq4rxg/exec';
+
+// ── Storage (locations only — logs go to Sheets) ─────────────────────────────
 const LOC_KEY = 'pinged_locs';
 
 const ICONS = {
@@ -453,14 +455,37 @@ function iconFor(name) {
   return '📍';
 }
 
-function loadLogs() { try { return JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch { return []; } }
-function saveLogs(l) { localStorage.setItem(LOG_KEY, JSON.stringify(l)); }
 function loadLocs() { try { return JSON.parse(localStorage.getItem(LOC_KEY)) || []; } catch { return []; } }
 function saveLocs(l) { localStorage.setItem(LOC_KEY, JSON.stringify(l)); }
 
-let logs = loadLogs();
+// logs is now fetched from Sheets
+let logs = [];
 let locations = loadLocs();
 let selected = null;
+
+// ── Google Sheets ─────────────────────────────────────────────────────────────
+async function sendToSheets(entry) {
+  const now = new Date(entry.ts);
+  const payload = {
+    timestamp: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) +
+               ' · ' + now.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+    location:  entry.loc,
+    device:    navigator.userAgent.includes('Mobile') ? 'Mobile' : 'Desktop',
+    date:      now.toDateString()
+  };
+  try {
+    await fetch(SCRIPT_URL, {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return true;
+  } catch (err) {
+    console.error('Sheets error:', err);
+    return false;
+  }
+}
 
 // ── URL param auto-select ────────────────────────────────────────────────────
 function checkURL() {
@@ -527,21 +552,33 @@ function updateLogBtn() {
 }
 
 // ── Check-in ─────────────────────────────────────────────────────────────────
-function doCheckin() {
+async function doCheckin() {
   if (!selected) return;
-  logs.unshift({ loc: selected, ts: Date.now() });
-  saveLogs(logs);
-  showToast(`✓ Checked in at ${selected}`);
+  const btn = document.getElementById('logBtn');
+  btn.disabled = true;
+  btn.textContent = 'Logging…';
+
+  const entry = { loc: selected, ts: Date.now() };
+  const ok = await sendToSheets(entry);
+
+  // also keep a local cache for the session view
+  logs.unshift(entry);
+
+  if (ok) {
+    showToast(`✓ Logged to Sheets — ${selected}`);
+  } else {
+    showToast(`⚠️ Saved locally — check connection`);
+  }
   render();
 }
 
 function clearHistory() {
   if (!logs.length) return;
-  if (!confirm('Clear all check-in history?')) return;
-  logs = []; saveLogs(logs); render();
+  if (!confirm('Clear local session view? (Sheets data is unaffected)')) return;
+  logs = []; render();
 }
 
-// ── Stats ─────────────────────────────────────────────────────────────────────
+// ── Stats (session view — full history in Sheets) ─────────────────────────────
 function dayStr(ts) { return new Date(ts).toDateString(); }
 
 function computeStats() {
@@ -611,7 +648,7 @@ function fmtTime(ts) {
 function renderHistory() {
   const el = document.getElementById('historyList');
   if (!logs.length) {
-    el.innerHTML = `<div class="empty-state"><div class="empty-ico">📍</div>No check-ins yet.<br>Select a location and tap Check in.</div>`;
+    el.innerHTML = `<div class="empty-state"><div class="empty-ico">📍</div>No check-ins this session.<br>All logs are saved to Google Sheets.</div>`;
     return;
   }
   el.innerHTML = logs.slice(0,40).map(l => `
