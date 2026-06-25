@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pinged — NFC Check-in</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f7f6f3;
+    --surface: #ffffff;
+    --border: #e8e5e0;
+    --text: #1a1916;
+    --muted: #8a8680;
+    --accent: #2d2d2d;
+    --tag-bg: #f0ede8;
+    --radius: 12px;
+    --font: system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 0;
+  }
+
+  .shell {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 24px 16px 80px;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 28px;
+  }
+  .wordmark {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .wordmark span { color: var(--muted); font-weight: 400; }
+  .clock { font-size: 12px; color: var(--muted); }
+
+  /* NFC hint */
+  .nfc-hint {
+    background: #f0f7f1;
+    border: 1px solid #c3dfc8;
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    margin-bottom: 14px;
+    font-size: 12px;
+    color: #2d6a35;
+    line-height: 1.5;
+    display: none;
+  }
+  .nfc-hint.show { display: block; }
+
+  /* Check-in card */
+  .checkin-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 14px;
+  }
+  .card-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  /* Location grid */
+  .loc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 7px;
+    margin-bottom: 12px;
+  }
+  .loc-btn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 13px;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    transition: all 0.12s;
+    text-align: left;
+    font-family: var(--font);
+  }
+  .loc-btn:hover { border-color: #aaa; }
+  .loc-btn.active { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .loc-btn .ico { font-size: 15px; }
+
+  /* Add row */
+  .add-row { display: flex; gap: 7px; }
+  .add-input {
+    flex: 1;
+    padding: 10px 12px;
+    border: 1.5px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.12s;
+  }
+  .add-input:focus { border-color: var(--accent); }
+  .add-input::placeholder { color: var(--muted); }
+  .add-btn {
+    padding: 10px 14px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font);
+  }
+  .add-btn:hover { opacity: 0.82; }
+
+  /* Log button */
+  .log-btn {
+    width: 100%;
+    padding: 13px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 14px;
+    font-family: var(--font);
+    transition: opacity 0.12s;
+    letter-spacing: 0.01em;
+  }
+  .log-btn:hover { opacity: 0.85; }
+  .log-btn:disabled { opacity: 0.3; cursor: default; }
+
+  /* Stats row */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 10px;
+    text-align: center;
+  }
+  .stat-val {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+  .stat-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* Heatmap */
+  .block-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin-bottom: 14px;
+  }
+  .block-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+  .hour-grid {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 2px;
+    margin-bottom: 5px;
+  }
+  .hour-cell {
+    height: 20px;
+    border-radius: 2px;
+    background: var(--tag-bg);
+    cursor: default;
+  }
+  .hour-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    color: var(--muted);
+  }
+
+  /* Breakdown */
+  .breakdown-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 9px;
+  }
+  .breakdown-row:last-child { margin-bottom: 0; }
+  .bd-icon { font-size: 14px; width: 20px; text-align: center; }
+  .bd-name { font-size: 13px; font-weight: 500; flex: 1; }
+  .bd-bar-wrap { width: 72px; height: 5px; background: var(--tag-bg); border-radius: 99px; }
+  .bd-bar { height: 100%; background: var(--accent); border-radius: 99px; transition: width 0.3s; }
+  .bd-count { font-size: 12px; color: var(--muted); min-width: 24px; text-align: right; }
+
+  /* Section header */
+  .sec-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 9px;
+  }
+  .sec-title {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .clear-btn {
+    font-size: 11px;
+    color: var(--muted);
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: var(--font);
+  }
+  .clear-btn:hover { color: #c0392b; }
+
+  /* History */
+  .history-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .history-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .history-item:last-child { border-bottom: none; }
+  .hi-ico { font-size: 18px; width: 22px; text-align: center; }
+  .hi-info { flex: 1; }
+  .hi-loc { font-size: 13px; font-weight: 600; }
+  .hi-time { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .hi-ago { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  .empty-state {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+  .empty-ico { font-size: 26px; margin-bottom: 8px; }
+
+  /* URL builder */
+  .url-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin-top: 14px;
+  }
+  .url-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-size: 11px;
+    color: var(--muted);
+    word-break: break-all;
+  }
+  .url-copy {
+    margin-left: auto;
+    flex-shrink: 0;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--surface);
+    font-size: 11px;
+    cursor: pointer;
+    font-family: var(--font);
+    white-space: nowrap;
+  }
+  .url-copy:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .url-select {
+    padding: 8px 10px;
+    border: 1.5px solid var(--border);
+    border-radius: 7px;
+    font-size: 12px;
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    outline: none;
+    width: 100%;
+    margin-top: 8px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(60px);
+    background: var(--accent);
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 100px;
+    font-size: 13px;
+    font-weight: 500;
+    opacity: 0;
+    transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 99;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Header -->
+  <div class="header">
+    <div class="wordmark">Pinged <span>/ nfc log</span></div>
+    <div class="clock" id="clock"></div>
+  </div>
+
+  <!-- NFC auto-detect banner -->
+  <div class="nfc-hint" id="nfcHint"></div>
+
+  <!-- Check-in -->
+  <div class="checkin-card">
+    <div class="card-label">Where are you?</div>
+    <div class="loc-grid" id="locGrid"></div>
+    <div class="add-row">
+      <input class="add-input" id="addInput" placeholder="New location (e.g. Library)" maxlength="28">
+      <button class="add-btn" onclick="addLocation()">Add</button>
+    </div>
+    <button class="log-btn" id="logBtn" onclick="doCheckin()" disabled>Check in</button>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-val" id="sTotal">0</div>
+      <div class="stat-label">Total</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="sToday">0</div>
+      <div class="stat-label">Today</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val" id="sStreak">0</div>
+      <div class="stat-label">Day streak</div>
+    </div>
+  </div>
+
+  <!-- Hour heatmap -->
+  <div class="block-card">
+    <div class="block-title">Activity by hour</div>
+    <div class="hour-grid" id="hourGrid"></div>
+    <div class="hour-labels">
+      <span>12am</span><span>6am</span><span>12pm</span><span>6pm</span><span>11pm</span>
+    </div>
+  </div>
+
+  <!-- By location -->
+  <div class="block-card">
+    <div class="block-title">By location</div>
+    <div id="breakdownList"><div style="font-size:12px;color:var(--muted)">No data yet.</div></div>
+  </div>
+
+  <!-- History -->
+  <div class="sec-header">
+    <span class="sec-title">Recent check-ins</span>
+    <button class="clear-btn" onclick="clearHistory()">Clear all</button>
+  </div>
+  <div class="history-card" id="historyList"></div>
+
+  <!-- NFC URL builder -->
+  <div class="url-card">
+    <div class="block-title">NFC tag URL builder</div>
+    <div style="font-size:12px;color:var(--muted);line-height:1.5">Program your NFC tag with this URL. When scanned, it auto-selects the location.</div>
+    <select class="url-select" id="urlSelect" onchange="updateURL()">
+      <option value="">— pick a location —</option>
+    </select>
+    <div class="url-row" id="urlDisplay" style="display:none">
+      <span id="urlText"></span>
+      <button class="url-copy" onclick="copyURL()">Copy</button>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── Storage ──────────────────────────────────────────────────────────────────
+const LOG_KEY = 'pinged_logs';
+const LOC_KEY = 'pinged_locs';
+
+const ICONS = {
+  cafe:'☕', coffee:'☕', work:'💻', office:'💻', gym:'🏋️',
+  home:'🏠', house:'🏠', school:'📚', library:'📚', studio:'🎨',
+  market:'🛒', store:'🛒', hospital:'🏥', park:'🌳', lab:'🔬',
+  church:'⛪', mall:'🏬', beach:'🏖️', dorm:'🛏️',
+};
+
+function iconFor(name) {
+  const k = name.toLowerCase();
+  for (const [kw, ico] of Object.entries(ICONS)) { if (k.includes(kw)) return ico; }
+  return '📍';
+}
+
+function loadLogs() { try { return JSON.parse(localStorage.getItem(LOG_KEY)) || []; } catch { return []; } }
+function saveLogs(l) { localStorage.setItem(LOG_KEY, JSON.stringify(l)); }
+function loadLocs() { try { return JSON.parse(localStorage.getItem(LOC_KEY)) || []; } catch { return []; } }
+function saveLocs(l) { localStorage.setItem(LOC_KEY, JSON.stringify(l)); }
+
+let logs = loadLogs();
+let locations = loadLocs();
+let selected = null;
+
+// ── URL param auto-select ────────────────────────────────────────────────────
+function checkURL() {
+  const p = new URLSearchParams(window.location.search);
+  const loc = p.get('loc') || p.get('location');
+  if (!loc) return;
+  const name = decodeURIComponent(loc).trim();
+  if (!locations.includes(name)) { locations.push(name); saveLocs(locations); }
+  selected = name;
+  const h = document.getElementById('nfcHint');
+  h.innerHTML = `📡 <strong>NFC tag scanned</strong> — auto-selected <strong>${name}</strong>. Tap Check in to log.`;
+  h.classList.add('show');
+  render();
+}
+
+// ── Locations ────────────────────────────────────────────────────────────────
+function renderLocations() {
+  const g = document.getElementById('locGrid');
+  g.innerHTML = '';
+  if (!locations.length) {
+    g.innerHTML = `<div style="grid-column:1/-1;font-size:12px;color:var(--muted)">Add your first location below.</div>`;
+    return;
+  }
+  locations.forEach(name => {
+    const b = document.createElement('button');
+    b.className = 'loc-btn' + (selected === name ? ' active' : '');
+    b.innerHTML = `<span class="ico">${iconFor(name)}</span>${name}`;
+    b.onclick = () => { selected = selected === name ? null : name; renderLocations(); updateLogBtn(); };
+    g.appendChild(b);
+  });
+
+  // populate URL builder select
+  const sel = document.getElementById('urlSelect');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">— pick a location —</option>';
+  locations.forEach(n => {
+    const o = document.createElement('option');
+    o.value = n; o.textContent = n;
+    if (n === prev) o.selected = true;
+    sel.appendChild(o);
+  });
+  updateURL();
+}
+
+function addLocation() {
+  const inp = document.getElementById('addInput');
+  const val = inp.value.trim();
+  if (!val) return;
+  if (locations.includes(val)) { showToast(`Already exists`); return; }
+  locations.push(val);
+  saveLocs(locations);
+  inp.value = '';
+  selected = val;
+  renderLocations();
+  updateLogBtn();
+}
+
+document.getElementById('addInput').addEventListener('keydown', e => { if (e.key === 'Enter') addLocation(); });
+
+function updateLogBtn() {
+  const b = document.getElementById('logBtn');
+  b.disabled = !selected;
+  b.textContent = selected ? `Check in at ${selected}` : 'Check in';
+}
+
+// ── Check-in ─────────────────────────────────────────────────────────────────
+function doCheckin() {
+  if (!selected) return;
+  logs.unshift({ loc: selected, ts: Date.now() });
+  saveLogs(logs);
+  showToast(`✓ Checked in at ${selected}`);
+  render();
+}
+
+function clearHistory() {
+  if (!logs.length) return;
+  if (!confirm('Clear all check-in history?')) return;
+  logs = []; saveLogs(logs); render();
+}
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+function dayStr(ts) { return new Date(ts).toDateString(); }
+
+function computeStats() {
+  const total = logs.length;
+  const today = logs.filter(l => dayStr(l.ts) === dayStr(Date.now())).length;
+  const days = [...new Set(logs.map(l => dayStr(l.ts)))];
+  let streak = 0;
+  const d = new Date(); d.setHours(0,0,0,0);
+  while (days.includes(d.toDateString())) { streak++; d.setDate(d.getDate()-1); }
+  return { total, today, streak };
+}
+
+function renderStats() {
+  const { total, today, streak } = computeStats();
+  document.getElementById('sTotal').textContent  = total;
+  document.getElementById('sToday').textContent  = today;
+  document.getElementById('sStreak').textContent = streak;
+}
+
+function renderHeatmap() {
+  const counts = Array(24).fill(0);
+  logs.forEach(l => counts[new Date(l.ts).getHours()]++);
+  const max = Math.max(...counts, 1);
+  const g = document.getElementById('hourGrid');
+  g.innerHTML = '';
+  counts.forEach((c, h) => {
+    const cell = document.createElement('div');
+    cell.className = 'hour-cell';
+    const t = c / max;
+    const r = Math.round(232 - t * 187), g2 = Math.round(229 - t * 184), b = Math.round(224 - t * 179);
+    cell.style.background = c ? `rgb(${r},${g2},${b})` : 'var(--tag-bg)';
+    cell.title = `${h}:00 — ${c} check-in${c !== 1 ? 's' : ''}`;
+    g.appendChild(cell);
+  });
+}
+
+function renderBreakdown() {
+  const map = {};
+  logs.forEach(l => { map[l.loc] = (map[l.loc] || 0) + 1; });
+  const bd = Object.entries(map).sort((a,b) => b[1]-a[1]);
+  const el = document.getElementById('breakdownList');
+  if (!bd.length) { el.innerHTML = `<div style="font-size:12px;color:var(--muted)">No data yet.</div>`; return; }
+  const max = bd[0][1];
+  el.innerHTML = bd.map(([name, count]) => `
+    <div class="breakdown-row">
+      <span class="bd-icon">${iconFor(name)}</span>
+      <span class="bd-name">${name}</span>
+      <div class="bd-bar-wrap"><div class="bd-bar" style="width:${Math.round(count/max*100)}%"></div></div>
+      <span class="bd-count">${count}</span>
+    </div>`).join('');
+}
+
+function timeAgo(ts) {
+  const m = Math.floor((Date.now()-ts)/60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m/60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h/24)}d ago`;
+}
+
+function fmtTime(ts) {
+  return new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}) +
+    ' · ' + new Date(ts).toLocaleDateString([],{month:'short',day:'numeric'});
+}
+
+function renderHistory() {
+  const el = document.getElementById('historyList');
+  if (!logs.length) {
+    el.innerHTML = `<div class="empty-state"><div class="empty-ico">📍</div>No check-ins yet.<br>Select a location and tap Check in.</div>`;
+    return;
+  }
+  el.innerHTML = logs.slice(0,40).map(l => `
+    <div class="history-item">
+      <span class="hi-ico">${iconFor(l.loc)}</span>
+      <div class="hi-info">
+        <div class="hi-loc">${l.loc}</div>
+        <div class="hi-time">${fmtTime(l.ts)}</div>
+      </div>
+      <span class="hi-ago">${timeAgo(l.ts)}</span>
+    </div>`).join('');
+}
+
+function render() {
+  renderLocations();
+  renderStats();
+  renderHeatmap();
+  renderBreakdown();
+  renderHistory();
+  updateLogBtn();
+}
+
+// ── URL builder ──────────────────────────────────────────────────────────────
+function updateURL() {
+  const sel = document.getElementById('urlSelect').value;
+  const display = document.getElementById('urlDisplay');
+  if (!sel) { display.style.display = 'none'; return; }
+  const url = `${location.origin}${location.pathname}?loc=${encodeURIComponent(sel)}`;
+  document.getElementById('urlText').textContent = url;
+  display.style.display = 'flex';
+}
+
+function copyURL() {
+  const url = document.getElementById('urlText').textContent;
+  navigator.clipboard.writeText(url).then(() => showToast('URL copied!'));
+}
+
+// ── Clock ────────────────────────────────────────────────────────────────────
+function tick() {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+}
+setInterval(tick, 10000); tick();
+setInterval(renderHistory, 60000);
+
+// ── Toast ────────────────────────────────────────────────────────────────────
+let toastT;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+render();
+checkURL();
+</script>
+</body>
+</html>
